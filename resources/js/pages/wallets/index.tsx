@@ -31,6 +31,12 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { formatRp } from '@/lib/formatters';
+import {
+    generateClientUuid,
+    isOffline,
+    queueOfflineRequest,
+    requireOnline,
+} from '@/lib/offline-sync';
 
 interface Wallet {
     id: number;
@@ -54,11 +60,13 @@ export default function WalletsIndex({ wallets, totalBalance }: WalletsProps) {
         type: 'cash' as 'cash' | 'digital' | 'saving' | 'bank',
         balance: '0',
         account_number: '',
+        client_uuid: '',
     });
 
     const editForm = useForm({
         name: '',
         type: 'cash' as 'cash' | 'digital' | 'saving' | 'bank',
+        balance: '0',
         account_number: '',
     });
 
@@ -79,10 +87,31 @@ export default function WalletsIndex({ wallets, totalBalance }: WalletsProps) {
 
     const handleAddSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+
+        // client_uuid mencegah dompet duplikat saat antrian offline direplay.
+        const clientUuid = generateClientUuid();
+        addForm.transform((data) => ({ ...data, client_uuid: clientUuid }));
+        const payload = { ...addForm.data, client_uuid: clientUuid };
+
+        const finishOffline = () => {
+            setIsAddModalOpen(false);
+            addForm.reset();
+        };
+
+        if (isOffline()) {
+            queueOfflineRequest('/wallets', payload);
+            finishOffline();
+            return;
+        }
+
         addForm.post('/wallets', {
             onSuccess: () => {
-                setIsAddModalOpen(false);
-                addForm.reset();
+                finishOffline();
+            },
+            onNetworkError: () => {
+                queueOfflineRequest('/wallets', payload);
+                finishOffline();
+                return false;
             },
         });
     };
@@ -92,12 +121,14 @@ export default function WalletsIndex({ wallets, totalBalance }: WalletsProps) {
         editForm.setData({
             name: wallet.name,
             type: wallet.type,
+            balance: String(Number(wallet.balance) || 0),
             account_number: wallet.account_number || '',
         });
     };
 
     const handleEditSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!requireOnline('Mengubah dompet')) return;
         if (!editingWallet) return;
         editForm.put(`/wallets/${editingWallet.id}`, {
             onSuccess: () => setEditingWallet(null),
@@ -105,6 +136,7 @@ export default function WalletsIndex({ wallets, totalBalance }: WalletsProps) {
     };
 
     const handleDelete = (id: number, name: string) => {
+        if (!requireOnline('Menghapus dompet')) return;
         if (
             confirm(
                 `Hapus dompet "${name}"? Seluruh histori transaksi akan tetap tersimpan.`,
@@ -203,10 +235,10 @@ export default function WalletsIndex({ wallets, totalBalance }: WalletsProps) {
                                                 {w.type === 'cash'
                                                     ? 'Tunai / Cash'
                                                     : w.type === 'digital'
-                                                        ? 'E-Wallet'
-                                                        : w.type === 'bank'
-                                                            ? 'Bank'
-                                                            : 'Tabungan'}
+                                                      ? 'E-Wallet'
+                                                      : w.type === 'bank'
+                                                        ? 'Bank'
+                                                        : 'Tabungan'}
                                             </Badge>
                                         </div>
                                     </div>
@@ -416,6 +448,23 @@ export default function WalletsIndex({ wallets, totalBalance }: WalletsProps) {
                                             </SelectItem>
                                         </SelectContent>
                                     </Select>
+                                </div>
+
+                                <div>
+                                    <Label>Saldo</Label>
+                                    <CurrencyInput
+                                        placeholder="0"
+                                        value={editForm.data.balance}
+                                        onChangeValue={(val) =>
+                                            editForm.setData('balance', val)
+                                        }
+                                        className="mt-1 text-lg font-bold"
+                                        required
+                                    />
+                                    <p className="text-muted-foreground mt-1 text-xs">
+                                        Saldo saat ini akan diganti dengan nilai
+                                        di atas.
+                                    </p>
                                 </div>
 
                                 <div>

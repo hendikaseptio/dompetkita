@@ -36,6 +36,12 @@ import {
 } from '@/components/ui/select';
 import { CategoryIcon } from '@/components/category-icon';
 import { formatDateHuman, formatDateWithDay, formatRp } from '@/lib/formatters';
+import {
+    generateClientUuid,
+    isOffline,
+    queueOfflineRequest,
+    requireOnline,
+} from '@/lib/offline-sync';
 
 interface Wallet {
     id: number;
@@ -119,6 +125,7 @@ export default function TransactionsIndex({
         wallet_from_id: wallets[0]?.id || '',
         wallet_to_id: wallets[1]?.id || wallets[0]?.id || '',
         note: '',
+        client_uuid: '',
     });
 
     const editForm = useForm({
@@ -144,10 +151,33 @@ export default function TransactionsIndex({
 
     const handleAddSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+
+        // client_uuid dikirim di setiap submit agar replay antrian offline
+        // tidak pernah membuat transaksi duplikat di server.
+        const clientUuid = generateClientUuid();
+        addForm.transform((data) => ({ ...data, client_uuid: clientUuid }));
+        const payload = { ...addForm.data, client_uuid: clientUuid };
+
+        const finishOffline = () => {
+            setIsAddOpen(false);
+            addForm.reset();
+        };
+
+        if (isOffline()) {
+            queueOfflineRequest('/transactions', payload);
+            finishOffline();
+            return;
+        }
+
         addForm.post('/transactions', {
             onSuccess: () => {
-                setIsAddOpen(false);
-                addForm.reset();
+                finishOffline();
+            },
+            onNetworkError: () => {
+                // Koneksi terputus di tengah jalan — simpan dulu, kirim nanti.
+                queueOfflineRequest('/transactions', payload);
+                finishOffline();
+                return false;
             },
         });
     };
@@ -168,6 +198,7 @@ export default function TransactionsIndex({
 
     const handleEditSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!requireOnline('Mengubah transaksi')) return;
         if (!editingTx) return;
         editForm.put(`/transactions/${editingTx.id}`, {
             onSuccess: () => setEditingTx(null),
@@ -175,6 +206,7 @@ export default function TransactionsIndex({
     };
 
     const handleDelete = (id: number) => {
+        if (!requireOnline('Menghapus transaksi')) return;
         if (
             confirm(
                 'Hapus transaksi ini? Saldo dompet terkait akan disesuaikan secara otomatis.',
@@ -402,7 +434,7 @@ export default function TransactionsIndex({
                                                         }}
                                                     >
                                                         {tx.type ===
-                                                            'transfer' ? (
+                                                        'transfer' ? (
                                                             <ArrowLeftRight className="size-4 text-amber-500" />
                                                         ) : (
                                                             <CategoryIcon
@@ -423,7 +455,7 @@ export default function TransactionsIndex({
                                                             {tx.category
                                                                 ?.name ||
                                                                 (tx.type ===
-                                                                    'transfer'
+                                                                'transfer'
                                                                     ? 'Transfer Antar Wallet'
                                                                     : 'Transaksi')}
                                                         </span>
@@ -487,15 +519,15 @@ export default function TransactionsIndex({
                                                             ? 'text-blue-500'
                                                             : tx.type ===
                                                                 'expense'
-                                                                ? 'text-rose-500'
-                                                                : 'text-amber-500'
+                                                              ? 'text-rose-500'
+                                                              : 'text-amber-500'
                                                     }
                                                 >
                                                     {tx.type === 'income'
                                                         ? '+'
                                                         : tx.type === 'expense'
-                                                            ? '-'
-                                                            : ''}
+                                                          ? '-'
+                                                          : ''}
                                                     {formatRp(
                                                         Number(tx.amount),
                                                     )}
@@ -593,18 +625,19 @@ export default function TransactionsIndex({
                                     </div>
 
                                     <span
-                                        className={`shrink-0 font-mono text-sm font-bold sm:text-base ${tx.type === 'income'
-                                            ? 'text-blue-600 dark:text-blue-400'
-                                            : tx.type === 'expense'
-                                                ? 'text-rose-600 dark:text-rose-400'
-                                                : 'text-amber-600 dark:text-amber-400'
-                                            }`}
+                                        className={`shrink-0 font-mono text-sm font-bold sm:text-base ${
+                                            tx.type === 'income'
+                                                ? 'text-blue-600 dark:text-blue-400'
+                                                : tx.type === 'expense'
+                                                  ? 'text-rose-600 dark:text-rose-400'
+                                                  : 'text-amber-600 dark:text-amber-400'
+                                        }`}
                                     >
                                         {tx.type === 'income'
                                             ? '+'
                                             : tx.type === 'expense'
-                                                ? '-'
-                                                : ''}
+                                              ? '-'
+                                              : ''}
                                         {formatRp(Number(tx.amount))}
                                     </span>
                                 </div>
@@ -689,10 +722,11 @@ export default function TransactionsIndex({
                                 onClick={() =>
                                     addForm.setData('type', 'expense')
                                 }
-                                className={`rounded-lg py-1.5 text-xs font-bold transition-all ${addForm.data.type === 'expense'
-                                    ? 'bg-rose-500 text-white shadow-xs'
-                                    : 'text-muted-foreground'
-                                    }`}
+                                className={`rounded-lg py-1.5 text-xs font-bold transition-all ${
+                                    addForm.data.type === 'expense'
+                                        ? 'bg-rose-500 text-white shadow-xs'
+                                        : 'text-muted-foreground'
+                                }`}
                             >
                                 Pengeluaran
                             </button>
@@ -701,10 +735,11 @@ export default function TransactionsIndex({
                                 onClick={() =>
                                     addForm.setData('type', 'income')
                                 }
-                                className={`rounded-lg py-1.5 text-xs font-bold transition-all ${addForm.data.type === 'income'
-                                    ? 'bg-blue-500 text-white shadow-xs'
-                                    : 'text-muted-foreground'
-                                    }`}
+                                className={`rounded-lg py-1.5 text-xs font-bold transition-all ${
+                                    addForm.data.type === 'income'
+                                        ? 'bg-blue-500 text-white shadow-xs'
+                                        : 'text-muted-foreground'
+                                }`}
                             >
                                 Pemasukan
                             </button>
@@ -713,10 +748,11 @@ export default function TransactionsIndex({
                                 onClick={() =>
                                     addForm.setData('type', 'transfer')
                                 }
-                                className={`rounded-lg py-1.5 text-xs font-bold transition-all ${addForm.data.type === 'transfer'
-                                    ? 'bg-amber-500 text-white shadow-xs'
-                                    : 'text-muted-foreground'
-                                    }`}
+                                className={`rounded-lg py-1.5 text-xs font-bold transition-all ${
+                                    addForm.data.type === 'transfer'
+                                        ? 'bg-amber-500 text-white shadow-xs'
+                                        : 'text-muted-foreground'
+                                }`}
                             >
                                 Transfer
                             </button>
@@ -774,57 +810,57 @@ export default function TransactionsIndex({
                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 {(addForm.data.type === 'expense' ||
                                     addForm.data.type === 'transfer') && (
-                                        <div>
-                                            <Label>Wallet Asal</Label>
-                                            <select
-                                                value={addForm.data.wallet_from_id}
-                                                onChange={(e) =>
-                                                    addForm.setData(
-                                                        'wallet_from_id',
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                className="bg-background border-input text-foreground mt-1 w-full rounded-md border p-2.5 text-sm"
-                                                required
-                                            >
-                                                <option value="">
-                                                    -- Pilih Wallet --
+                                    <div>
+                                        <Label>Wallet Asal</Label>
+                                        <select
+                                            value={addForm.data.wallet_from_id}
+                                            onChange={(e) =>
+                                                addForm.setData(
+                                                    'wallet_from_id',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            className="bg-background border-input text-foreground mt-1 w-full rounded-md border p-2.5 text-sm"
+                                            required
+                                        >
+                                            <option value="">
+                                                -- Pilih Wallet --
+                                            </option>
+                                            {wallets.map((w) => (
+                                                <option key={w.id} value={w.id}>
+                                                    {w.name}
                                                 </option>
-                                                {wallets.map((w) => (
-                                                    <option key={w.id} value={w.id}>
-                                                        {w.name}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                    )}
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
 
                                 {(addForm.data.type === 'income' ||
                                     addForm.data.type === 'transfer') && (
-                                        <div>
-                                            <Label>Wallet Tujuan</Label>
-                                            <select
-                                                value={addForm.data.wallet_to_id}
-                                                onChange={(e) =>
-                                                    addForm.setData(
-                                                        'wallet_to_id',
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                className="bg-background border-input text-foreground mt-1 w-full rounded-md border p-2.5 text-sm"
-                                                required
-                                            >
-                                                <option value="">
-                                                    -- Pilih Wallet --
+                                    <div>
+                                        <Label>Wallet Tujuan</Label>
+                                        <select
+                                            value={addForm.data.wallet_to_id}
+                                            onChange={(e) =>
+                                                addForm.setData(
+                                                    'wallet_to_id',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            className="bg-background border-input text-foreground mt-1 w-full rounded-md border p-2.5 text-sm"
+                                            required
+                                        >
+                                            <option value="">
+                                                -- Pilih Wallet --
+                                            </option>
+                                            {wallets.map((w) => (
+                                                <option key={w.id} value={w.id}>
+                                                    {w.name}
                                                 </option>
-                                                {wallets.map((w) => (
-                                                    <option key={w.id} value={w.id}>
-                                                        {w.name}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                    )}
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
                             </div>
 
                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

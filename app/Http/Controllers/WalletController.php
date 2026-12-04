@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\Wallet;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -38,15 +39,29 @@ class WalletController extends Controller
             'type' => ['required', 'in:cash,digital,saving,bank'],
             'balance' => ['required', 'numeric', 'min:0'],
             'account_number' => ['nullable', 'string', 'max:100'],
+            'client_uuid' => ['nullable', 'uuid'],
         ]);
 
-        $wallet = Wallet::create([
-            'family_id' => $family->id,
-            'name' => $validated['name'],
-            'type' => $validated['type'],
-            'balance' => $validated['balance'],
-            'account_number' => $validated['account_number'],
-        ]);
+        // Offline replay idempotency: a queued wallet creation must only be
+        // applied once, even if the same client_uuid is sent again.
+        if (! empty($validated['client_uuid']) && Wallet::where('family_id', $family->id)
+            ->where('client_uuid', $validated['client_uuid'])
+            ->exists()) {
+            return back()->with('success', 'Dompet sudah tersinkronisasi sebelumnya.');
+        }
+
+        try {
+            $wallet = Wallet::create([
+                'family_id' => $family->id,
+                'client_uuid' => $validated['client_uuid'] ?? null,
+                'name' => $validated['name'],
+                'type' => $validated['type'],
+                'balance' => $validated['balance'],
+                'account_number' => $validated['account_number'] ?? null,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            return back()->with('success', 'Dompet sudah tersinkronisasi sebelumnya.');
+        }
 
         ActivityLog::create([
             'family_id' => $family->id,
@@ -70,6 +85,7 @@ class WalletController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'type' => ['required', 'in:cash,digital,saving,bank'],
+            'balance' => ['required', 'numeric', 'min:0'],
             'account_number' => ['nullable', 'string', 'max:100'],
         ]);
 

@@ -14,6 +14,7 @@ class Transaction extends Model
 
     protected $fillable = [
         'family_id',
+        'client_uuid',
         'created_by',
         'paid_by',
         'type',

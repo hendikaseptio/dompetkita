@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\Category;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -36,16 +37,30 @@ class CategoryController extends Controller
             'type' => ['required', 'in:income,expense'],
             'icon' => ['nullable', 'string', 'max:50'],
             'color' => ['nullable', 'string', 'max:20'],
+            'client_uuid' => ['nullable', 'uuid'],
         ]);
 
-        $category = Category::create([
-            'family_id' => $family->id,
-            'name' => $validated['name'],
-            'type' => $validated['type'],
-            'icon' => $validated['icon'] ?? 'tag',
-            'color' => $validated['color'] ?? '#6B7280',
-            'is_default' => false,
-        ]);
+        // Offline replay idempotency: a queued category creation must only be
+        // applied once, even if the same client_uuid is sent again.
+        if (! empty($validated['client_uuid']) && Category::where('family_id', $family->id)
+            ->where('client_uuid', $validated['client_uuid'])
+            ->exists()) {
+            return back()->with('success', 'Kategori sudah tersinkronisasi sebelumnya.');
+        }
+
+        try {
+            $category = Category::create([
+                'family_id' => $family->id,
+                'client_uuid' => $validated['client_uuid'] ?? null,
+                'name' => $validated['name'],
+                'type' => $validated['type'],
+                'icon' => $validated['icon'] ?? 'tag',
+                'color' => $validated['color'] ?? '#6B7280',
+                'is_default' => false,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            return back()->with('success', 'Kategori sudah tersinkronisasi sebelumnya.');
+        }
 
         ActivityLog::create([
             'family_id' => $family->id,

@@ -36,6 +36,12 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { formatRp } from '@/lib/formatters';
+import {
+    generateClientUuid,
+    isOffline,
+    queueOfflineRequest,
+    requireOnline,
+} from '@/lib/offline-sync';
 
 interface Category {
     id: number;
@@ -126,6 +132,7 @@ export default function BudgetsIndex({
         type: 'expense',
         icon: 'Tag',
         color: '#8B5CF6',
+        client_uuid: '',
     });
 
     const handleMonthYearChange = (m: number, y: number) => {
@@ -148,21 +155,39 @@ export default function BudgetsIndex({
 
     const handleSaveBudget = (e: React.FormEvent) => {
         e.preventDefault();
-        budgetForm.setData({
+
+        const payload = {
             category_id: String(selectedCatId),
             monthly_limit: limitInput,
             month: month,
             year: year,
-        });
+        };
+        budgetForm.setData(payload);
+
+        const finishOffline = () => setIsAddOpen(false);
+
+        // Budget bersifat idempoten di server (updateOrCreate), jadi aman
+        // direplay dari antrian offline.
+        if (isOffline()) {
+            queueOfflineRequest('/budgets', payload);
+            finishOffline();
+            return;
+        }
 
         budgetForm.post('/budgets', {
             onSuccess: () => {
-                setIsAddOpen(false);
+                finishOffline();
+            },
+            onNetworkError: () => {
+                queueOfflineRequest('/budgets', payload);
+                finishOffline();
+                return false;
             },
         });
     };
 
     const handleDeleteBudget = (budgetId: number, categoryName: string) => {
+        if (!requireOnline('Menghapus budget')) return;
         if (
             confirm(
                 `Hapus batasan budget untuk "${categoryName}"? Kategori akan menjadi Pengeluaran Variabel (Unbudgeted).`,
@@ -197,22 +222,47 @@ export default function BudgetsIndex({
     const handleSaveCategory = (e: React.FormEvent) => {
         e.preventDefault();
         if (editingCategory) {
+            if (!requireOnline('Mengubah kategori')) return;
             categoryForm.put(`/categories/${editingCategory.id}`, {
                 onSuccess: () => {
                     setIsCatFormOpen(false);
                     setEditingCategory(null);
                 },
             });
-        } else {
-            categoryForm.post('/categories', {
-                onSuccess: () => {
-                    setIsCatFormOpen(false);
-                },
-            });
+            return;
         }
+
+        // Kategori baru bisa dibuat saat offline; client_uuid mencegah
+        // duplikat saat antrian direplay.
+        const clientUuid = generateClientUuid();
+        categoryForm.transform((data) => ({
+            ...data,
+            client_uuid: clientUuid,
+        }));
+        const payload = { ...categoryForm.data, client_uuid: clientUuid };
+
+        const finishOffline = () => setIsCatFormOpen(false);
+
+        if (isOffline()) {
+            queueOfflineRequest('/categories', payload);
+            finishOffline();
+            return;
+        }
+
+        categoryForm.post('/categories', {
+            onSuccess: () => {
+                finishOffline();
+            },
+            onNetworkError: () => {
+                queueOfflineRequest('/categories', payload);
+                finishOffline();
+                return false;
+            },
+        });
     };
 
     const handleDeleteCategory = (cat: Category) => {
+        if (!requireOnline('Menghapus kategori')) return;
         if (
             confirm(
                 `Hapus kategori "${cat.name}"? Semua data transaksi kategori ini akan tetap tersimpan.`,
@@ -254,7 +304,7 @@ export default function BudgetsIndex({
             <div className="mx-auto max-w-7xl space-y-4 p-3 pb-28 sm:p-6 md:pb-8">
                 {/* Header & Month Selector */}
                 <div className="flex flex-col gap-2.5">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
                         <div className="min-w-0">
                             <h1 className="text-foreground flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl">
                                 <PieChart className="size-5 shrink-0 text-purple-500" />
@@ -405,12 +455,13 @@ export default function BudgetsIndex({
                             budgetedItems.map((item) => (
                                 <Card
                                     key={item.id}
-                                    className={`space-y-3 border p-5 shadow-sm transition-all ${item.is_over_budget
-                                        ? 'border-rose-500/60 bg-rose-500/5'
-                                        : item.percentage >= 80
-                                            ? 'border-amber-500/60 bg-amber-500/5'
-                                            : 'border-border'
-                                        }`}
+                                    className={`space-y-3 border p-5 shadow-sm transition-all ${
+                                        item.is_over_budget
+                                            ? 'border-rose-500/60 bg-rose-500/5'
+                                            : item.percentage >= 80
+                                              ? 'border-amber-500/60 bg-amber-500/5'
+                                              : 'border-border'
+                                    }`}
                                 >
                                     <div className="flex items-center justify-between">
                                         <div className="flex items-center gap-3">
@@ -519,12 +570,13 @@ export default function BudgetsIndex({
                                         </div>
                                         <div className="bg-muted border-border h-3 w-full overflow-hidden rounded-full border p-0.5">
                                             <div
-                                                className={`h-full rounded-full transition-all duration-500 ${item.is_over_budget
-                                                    ? 'bg-rose-500'
-                                                    : item.percentage >= 80
-                                                        ? 'bg-amber-500'
-                                                        : 'bg-emerald-500'
-                                                    }`}
+                                                className={`h-full rounded-full transition-all duration-500 ${
+                                                    item.is_over_budget
+                                                        ? 'bg-rose-500'
+                                                        : item.percentage >= 80
+                                                          ? 'bg-amber-500'
+                                                          : 'bg-emerald-500'
+                                                }`}
                                                 style={{
                                                     width: `${Math.min(100, item.percentage)}%`,
                                                 }}
@@ -749,11 +801,12 @@ export default function BudgetsIndex({
                                                     <span>{cat.name}</span>
                                                     <Badge
                                                         variant="outline"
-                                                        className={`px-1.5 py-0 text-[10px] font-medium ${cat.type ===
+                                                        className={`px-1.5 py-0 text-[10px] font-medium ${
+                                                            cat.type ===
                                                             'income'
-                                                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
-                                                            : 'border-purple-500/30 bg-purple-500/10 text-purple-500'
-                                                            }`}
+                                                                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
+                                                                : 'border-purple-500/30 bg-purple-500/10 text-purple-500'
+                                                        }`}
                                                     >
                                                         {cat.type === 'income'
                                                             ? 'Pemasukan'
@@ -890,10 +943,11 @@ export default function BudgetsIndex({
                                             onClick={() =>
                                                 categoryForm.setData('color', c)
                                             }
-                                            className={`border-border size-7 rounded-full border transition-transform ${categoryForm.data.color === c
-                                                ? 'ring-primary scale-125 ring-2 ring-offset-2'
-                                                : 'hover:scale-110'
-                                                }`}
+                                            className={`border-border size-7 rounded-full border transition-transform ${
+                                                categoryForm.data.color === c
+                                                    ? 'ring-primary scale-125 ring-2 ring-offset-2'
+                                                    : 'hover:scale-110'
+                                            }`}
                                             style={{ backgroundColor: c }}
                                         />
                                     ))}

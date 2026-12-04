@@ -6,6 +6,7 @@ use App\Models\ActivityLog;
 use App\Models\Category;
 use App\Models\Transaction;
 use App\Models\Wallet;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -85,50 +86,66 @@ class TransactionController extends Controller
             'category_id' => ['required_if:type,income,expense', 'nullable', 'exists:categories,id'],
             'wallet_from_id' => ['required_if:type,expense,transfer', 'nullable', 'exists:wallets,id'],
             'wallet_to_id' => ['required_if:type,income,transfer', 'nullable', 'exists:wallets,id'],
+            'client_uuid' => ['nullable', 'uuid'],
         ]);
 
-        DB::transaction(function () use ($user, $family, $validated) {
-            $transaction = Transaction::create([
-                'family_id' => $family->id,
-                'created_by' => $user->id,
-                'paid_by' => $validated['paid_by'],
-                'type' => $validated['type'],
-                'category_id' => $validated['category_id'] ?? null,
-                'amount' => $validated['amount'],
-                'wallet_from_id' => $validated['wallet_from_id'] ?? null,
-                'wallet_to_id' => $validated['wallet_to_id'] ?? null,
-                'transaction_date' => $validated['transaction_date'],
-                'note' => $validated['note'] ?? null,
-            ]);
+        // Offline replay idempotency: the same client_uuid must never create
+        // a duplicate transaction (or adjust balances twice).
+        if (! empty($validated['client_uuid']) && Transaction::where('family_id', $family->id)
+            ->where('client_uuid', $validated['client_uuid'])
+            ->exists()) {
+            return back()->with('success', 'Transaksi sudah tersinkronisasi sebelumnya.');
+        }
 
-            $amount = (float) $validated['amount'];
+        try {
+            DB::transaction(function () use ($user, $family, $validated) {
+                $transaction = Transaction::create([
+                    'family_id' => $family->id,
+                    'client_uuid' => $validated['client_uuid'] ?? null,
+                    'created_by' => $user->id,
+                    'paid_by' => $validated['paid_by'],
+                    'type' => $validated['type'],
+                    'category_id' => $validated['category_id'] ?? null,
+                    'amount' => $validated['amount'],
+                    'wallet_from_id' => $validated['wallet_from_id'] ?? null,
+                    'wallet_to_id' => $validated['wallet_to_id'] ?? null,
+                    'transaction_date' => $validated['transaction_date'],
+                    'note' => $validated['note'] ?? null,
+                ]);
 
-            if ($validated['type'] === 'income' && ! empty($validated['wallet_to_id'])) {
-                Wallet::where('id', $validated['wallet_to_id'])->increment('balance', $amount);
-            } elseif ($validated['type'] === 'expense' && ! empty($validated['wallet_from_id'])) {
-                Wallet::where('id', $validated['wallet_from_id'])->decrement('balance', $amount);
-            } elseif ($validated['type'] === 'transfer') {
-                if (! empty($validated['wallet_from_id'])) {
-                    Wallet::where('id', $validated['wallet_from_id'])->decrement('balance', $amount);
-                }
-                if (! empty($validated['wallet_to_id'])) {
+                $amount = (float) $validated['amount'];
+
+                if ($validated['type'] === 'income' && ! empty($validated['wallet_to_id'])) {
                     Wallet::where('id', $validated['wallet_to_id'])->increment('balance', $amount);
+                } elseif ($validated['type'] === 'expense' && ! empty($validated['wallet_from_id'])) {
+                    Wallet::where('id', $validated['wallet_from_id'])->decrement('balance', $amount);
+                } elseif ($validated['type'] === 'transfer') {
+                    if (! empty($validated['wallet_from_id'])) {
+                        Wallet::where('id', $validated['wallet_from_id'])->decrement('balance', $amount);
+                    }
+                    if (! empty($validated['wallet_to_id'])) {
+                        Wallet::where('id', $validated['wallet_to_id'])->increment('balance', $amount);
+                    }
                 }
-            }
 
-            $typeLabel = match ($validated['type']) {
-                'income' => 'pemasukan',
-                'expense' => 'pengeluaran',
-                'transfer' => 'transfer',
-            };
+                $typeLabel = match ($validated['type']) {
+                    'income' => 'pemasukan',
+                    'expense' => 'pengeluaran',
+                    'transfer' => 'transfer',
+                };
 
-            ActivityLog::create([
-                'family_id' => $family->id,
-                'user_id' => $user->id,
-                'action' => 'transaction_created',
-                'description' => "{$user->name} mencatat {$typeLabel} sebesar Rp ".number_format($amount, 0, ',', '.'),
-            ]);
-        });
+                ActivityLog::create([
+                    'family_id' => $family->id,
+                    'user_id' => $user->id,
+                    'action' => 'transaction_created',
+                    'description' => "{$user->name} mencatat {$typeLabel} sebesar Rp ".number_format($amount, 0, ',', '.'),
+                ]);
+            });
+        } catch (UniqueConstraintViolationException) {
+            // Concurrent replay of the same client_uuid: the transaction was
+            // already created by the winning request, so this is a success.
+            return back()->with('success', 'Transaksi sudah tersinkronisasi sebelumnya.');
+        }
 
         return back()->with('success', 'Transaksi berhasil ditambahkan!');
     }

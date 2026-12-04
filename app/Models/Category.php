@@ -15,6 +15,7 @@ class Category extends Model
 
     protected $fillable = [
         'family_id',
+        'client_uuid',
         'name',
         'type',
         'icon',

@@ -5,8 +5,9 @@ import { initializeTheme } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
 import SettingsLayout from '@/layouts/settings/layout';
+import { flushQueue } from '@/lib/offline-sync';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+const appName = import.meta.env.VITE_APP_NAME || 'DompetKita';
 
 void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),
@@ -38,6 +39,13 @@ void createInertiaApp({
 
 // This will set light / dark mode on load...
 initializeTheme();
+
+// Sinkronkan antrian offline begitu koneksi internet kembali.
+if (typeof window !== 'undefined') {
+    window.addEventListener('online', () => {
+        void flushQueue();
+    });
+}
 
 // Register PWA Service Worker
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {

@@ -22,6 +22,12 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+    generateClientUuid,
+    isOffline,
+    queueOfflineRequest,
+    requireOnline,
+} from '@/lib/offline-sync';
 
 interface Category {
     id: number;
@@ -59,6 +65,7 @@ export default function CategoriesIndex({ categories }: CategoriesProps) {
         type: activeTab,
         icon: 'ShoppingBag',
         color: '#10B981',
+        client_uuid: '',
     });
 
     const editForm = useForm({
@@ -73,10 +80,31 @@ export default function CategoriesIndex({ categories }: CategoriesProps) {
 
     const handleAddSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+
+        // client_uuid mencegah kategori duplikat saat antrian offline direplay.
+        const clientUuid = generateClientUuid();
+        addForm.transform((data) => ({ ...data, client_uuid: clientUuid }));
+        const payload = { ...addForm.data, client_uuid: clientUuid };
+
+        const finishOffline = () => {
+            setIsAddOpen(false);
+            addForm.reset();
+        };
+
+        if (isOffline()) {
+            queueOfflineRequest('/categories', payload);
+            finishOffline();
+            return;
+        }
+
         addForm.post('/categories', {
             onSuccess: () => {
-                setIsAddOpen(false);
-                addForm.reset();
+                finishOffline();
+            },
+            onNetworkError: () => {
+                queueOfflineRequest('/categories', payload);
+                finishOffline();
+                return false;
             },
         });
     };
@@ -92,6 +120,7 @@ export default function CategoriesIndex({ categories }: CategoriesProps) {
 
     const handleEditSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!requireOnline('Mengubah kategori')) return;
         if (!editingCat) return;
         editForm.put(`/categories/${editingCat.id}`, {
             onSuccess: () => setEditingCat(null),
@@ -99,6 +128,7 @@ export default function CategoriesIndex({ categories }: CategoriesProps) {
     };
 
     const handleDelete = (id: number, name: string) => {
+        if (!requireOnline('Menghapus kategori')) return;
         if (confirm(`Hapus kategori "${name}"?`)) {
             deleteForm.delete(`/categories/${id}`);
         }
