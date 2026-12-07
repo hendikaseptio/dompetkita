@@ -14,10 +14,12 @@ class ActivityLogController extends Controller
         $user = $request->user();
         $family = $user->currentFamily;
 
+        // Ambil semua log aktivitas keluarga (tanpa pagination) agar
+        // riwayat selalu menampilkan seluruh data.
         $logs = ActivityLog::with('user')
             ->where('family_id', $family->id)
             ->orderBy('created_at', 'desc')
-            ->paginate(30);
+            ->get();
 
         return Inertia::render('activity-log/index', [
             'logs' => $logs,

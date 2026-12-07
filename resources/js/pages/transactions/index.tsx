@@ -85,12 +85,7 @@ interface Transaction {
 }
 
 interface TransactionsProps {
-    transactions: {
-        data: Transaction[];
-        links: any[];
-        current_page: number;
-        last_page: number;
-    };
+    transactions: Transaction[];
     wallets: Wallet[];
     categories: Category[];
     members: Member[];
@@ -440,6 +435,15 @@ export default function TransactionsIndex({
                     )}
                 </Card>
 
+                <p className="text-muted-foreground text-xs">
+                    Menampilkan{' '}
+                    <span className="text-foreground font-semibold">
+                        {transactions.length}
+                    </span>{' '}
+                    transaksi
+                    {hasActiveFilters ? ' sesuai filter yang dipilih' : ''}.
+                </p>
+
                 {/* Desktop View Table (hidden on mobile) */}
                 <Card className="border-border hidden overflow-hidden shadow-xs md:block">
                     <div className="overflow-x-auto">
@@ -461,8 +465,8 @@ export default function TransactionsIndex({
                                 </tr>
                             </thead>
                             <tbody className="divide-border divide-y text-sm">
-                                {transactions.data.length > 0 ? (
-                                    transactions.data.map((tx) => (
+                                {transactions.length > 0 ? (
+                                    transactions.map((tx) => (
                                         <tr
                                             key={tx.id}
                                             className="hover:bg-muted/40 transition-colors"
@@ -634,8 +638,8 @@ export default function TransactionsIndex({
 
                 {/* Mobile View Card List (Mobile-Friendly Responsive Cards) */}
                 <div className="block space-y-3 md:hidden">
-                    {transactions.data.length > 0 ? (
-                        transactions.data.map((tx) => (
+                    {transactions.length > 0 ? (
+                        transactions.map((tx) => (
                             <Card
                                 key={tx.id}
                                 className="border-border space-y-3 p-4 shadow-xs"

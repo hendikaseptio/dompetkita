@@ -54,10 +54,11 @@ class TransactionController extends Controller
             });
         }
 
+        // Ambil semua transaksi keluarga (tanpa pagination) agar tabel
+        // histori selalu menampilkan seluruh data.
         $transactions = $query->orderBy('transaction_date', 'desc')
             ->orderBy('id', 'desc')
-            ->paginate(20)
-            ->withQueryString();
+            ->get();
 
         $wallets = Wallet::where('family_id', $family->id)->get();
         $categories = Category::where('family_id', $family->id)->get();

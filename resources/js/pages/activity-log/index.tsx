@@ -16,12 +16,7 @@ interface LogItem {
 }
 
 interface ActivityLogProps {
-    logs: {
-        data: LogItem[];
-        links: any[];
-        current_page: number;
-        last_page: number;
-    };
+    logs: LogItem[];
 }
 
 export default function ActivityLogIndex({ logs }: ActivityLogProps) {
@@ -40,13 +35,20 @@ export default function ActivityLogIndex({ logs }: ActivityLogProps) {
                         Catatan audit transparan setiap perubahan data keuangan
                         yang dilakukan oleh anggota keluarga.
                     </p>
+                    <p className="text-muted-foreground mt-2 text-xs">
+                        Menampilkan{' '}
+                        <span className="text-foreground font-semibold">
+                            {logs.length}
+                        </span>{' '}
+                        aktivitas.
+                    </p>
                 </div>
 
                 {/* Log Timeline */}
                 <Card className="border-border relative p-6 shadow-sm">
                     <div className="before:bg-border relative space-y-6 before:absolute before:inset-0 before:left-4 before:w-0.5">
-                        {logs.data.length > 0 ? (
-                            logs.data.map((log) => (
+                        {logs.length > 0 ? (
+                            logs.map((log) => (
                                 <div
                                     key={log.id}
                                     className="group relative flex items-start gap-4 pl-8"
