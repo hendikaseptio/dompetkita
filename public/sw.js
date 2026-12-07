@@ -1,5 +1,5 @@
 /**
- * Service Worker DompetKita v3
+ * Service Worker DompetKita v4
  *
  * Strategi:
  * - Navigasi (HTML): network-first → fallback cache per-URL → offline.html.
@@ -9,7 +9,9 @@
  * - Request non-GET (POST/PUT/DELETE) dibiarkan ke jaringan; kegagalannya
  *   ditangani aplikasi sebagai antrian offline (lihat lib/offline-sync.ts).
  */
-const VERSION = 'v3';
+// v4: cache lama (v3) otomatis dibuang saat activate — memaksa klien memakai
+// aset terbaru setelah deploy (mencegah bundle basi bertemu API baru).
+const VERSION = 'v4';
 const STATIC_CACHE = `dompetkita-${VERSION}-static`;
 const PAGE_CACHE = `dompetkita-${VERSION}-pages`;
 const XHR_CACHE = `dompetkita-${VERSION}-xhr`;
