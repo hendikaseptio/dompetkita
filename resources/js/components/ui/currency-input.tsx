@@ -18,9 +18,11 @@ export function CurrencyInput({
 }: CurrencyInputProps) {
     const formatNumber = (val: string | number) => {
         if (val === '' || val === null || val === undefined) return '';
-        const numStr = String(val).replace(/\D/g, '');
-        if (!numStr) return '';
-        return new Intl.NumberFormat('id-ID').format(Number(numStr));
+        // Nilai dari server dapat berupa string decimal ("15175.00") — parse
+        // dulu sebagai angka agar ".00" tidak ikut dianggap digit.
+        const num = Number.parseFloat(String(val).replace(/[^\d.+-]/g, ''));
+        if (!Number.isFinite(num)) return '';
+        return new Intl.NumberFormat('id-ID').format(Math.round(num));
     };
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {

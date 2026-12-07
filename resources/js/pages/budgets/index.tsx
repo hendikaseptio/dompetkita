@@ -145,7 +145,14 @@ export default function BudgetsIndex({
     ) => {
         if (categoryId) {
             setSelectedCatId(categoryId);
-            setLimitInput(currentLimit ? String(currentLimit) : '');
+            // monthly_limit datang sebagai decimal ("15175.00") — normalisasi
+            // ke angka bulat agar tampilan CurrencyInput tidak salah format.
+            const limit = Number(currentLimit);
+            setLimitInput(
+                currentLimit && Number.isFinite(limit)
+                    ? String(Math.round(limit))
+                    : '',
+            );
         } else {
             setSelectedCatId('');
             setLimitInput('');

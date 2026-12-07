@@ -46,6 +46,7 @@ import {
 interface Wallet {
     id: number;
     name: string;
+    type: 'cash' | 'digital' | 'saving' | 'bank';
 }
 
 interface Category {
@@ -101,6 +102,58 @@ interface TransactionsProps {
         year?: string;
         search?: string;
     };
+}
+
+// Select sumber dana: dompet (tunai/e-wallet) dikelompokkan terpisah dari
+// rekening (bank/tabungan) agar mudah dipilih saat tambah/edit transaksi.
+function WalletSelect({
+    value,
+    onChange,
+    wallets,
+    placeholder,
+}: {
+    value: string | number;
+    onChange: (value: string) => void;
+    wallets: Wallet[];
+    placeholder: string;
+}) {
+    const groups = [
+        {
+            label: 'Dompet',
+            items: wallets.filter(
+                (w) => w.type === 'cash' || w.type === 'digital',
+            ),
+        },
+        {
+            label: 'Rekening',
+            items: wallets.filter(
+                (w) => w.type === 'bank' || w.type === 'saving',
+            ),
+        },
+    ];
+
+    return (
+        <select
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            className="bg-background border-input text-foreground mt-1 w-full rounded-md border p-2.5 text-sm"
+            required
+        >
+            <option value="">{placeholder}</option>
+            {groups.map(
+                (group) =>
+                    group.items.length > 0 && (
+                        <optgroup key={group.label} label={group.label}>
+                            {group.items.map((w) => (
+                                <option key={w.id} value={w.id}>
+                                    {w.name}
+                                </option>
+                            ))}
+                        </optgroup>
+                    ),
+            )}
+        </select>
+    );
 }
 
 export default function TransactionsIndex({
@@ -186,9 +239,11 @@ export default function TransactionsIndex({
         setEditingTx(tx);
         editForm.setData({
             type: tx.type,
-            amount: tx.amount,
+            // amount datang dari server sebagai decimal ("15175.00") — buang
+            // bagian desimal agar tidak salah format saat ditampilkan.
+            amount: String(Math.round(Number(tx.amount) || 0)),
             paid_by: String(tx.paid_by),
-            transaction_date: tx.transaction_date,
+            transaction_date: String(tx.transaction_date).slice(0, 10),
             category_id: tx.category_id ? String(tx.category_id) : '',
             wallet_from_id: tx.wallet_from_id ? String(tx.wallet_from_id) : '',
             wallet_to_id: tx.wallet_to_id ? String(tx.wallet_to_id) : '',
@@ -811,54 +866,44 @@ export default function TransactionsIndex({
                                 {(addForm.data.type === 'expense' ||
                                     addForm.data.type === 'transfer') && (
                                     <div>
-                                        <Label>Wallet Asal</Label>
-                                        <select
+                                        <Label>
+                                            {addForm.data.type === 'transfer'
+                                                ? 'Sumber (Asal)'
+                                                : 'Sumber Dana'}
+                                        </Label>
+                                        <WalletSelect
                                             value={addForm.data.wallet_from_id}
-                                            onChange={(e) =>
+                                            onChange={(val) =>
                                                 addForm.setData(
                                                     'wallet_from_id',
-                                                    e.target.value,
+                                                    val,
                                                 )
                                             }
-                                            className="bg-background border-input text-foreground mt-1 w-full rounded-md border p-2.5 text-sm"
-                                            required
-                                        >
-                                            <option value="">
-                                                -- Pilih Wallet --
-                                            </option>
-                                            {wallets.map((w) => (
-                                                <option key={w.id} value={w.id}>
-                                                    {w.name}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            wallets={wallets}
+                                            placeholder="-- Pilih Sumber --"
+                                        />
                                     </div>
                                 )}
 
                                 {(addForm.data.type === 'income' ||
                                     addForm.data.type === 'transfer') && (
                                     <div>
-                                        <Label>Wallet Tujuan</Label>
-                                        <select
+                                        <Label>
+                                            {addForm.data.type === 'transfer'
+                                                ? 'Tujuan Transfer'
+                                                : 'Sumber Dana (Penerimaan)'}
+                                        </Label>
+                                        <WalletSelect
                                             value={addForm.data.wallet_to_id}
-                                            onChange={(e) =>
+                                            onChange={(val) =>
                                                 addForm.setData(
                                                     'wallet_to_id',
-                                                    e.target.value,
+                                                    val,
                                                 )
                                             }
-                                            className="bg-background border-input text-foreground mt-1 w-full rounded-md border p-2.5 text-sm"
-                                            required
-                                        >
-                                            <option value="">
-                                                -- Pilih Wallet --
-                                            </option>
-                                            {wallets.map((w) => (
-                                                <option key={w.id} value={w.id}>
-                                                    {w.name}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            wallets={wallets}
+                                            placeholder="-- Pilih Tujuan --"
+                                        />
                                     </div>
                                 )}
                             </div>
@@ -996,6 +1041,58 @@ export default function TransactionsIndex({
                                         </select>
                                     </div>
                                 )}
+
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                    {(editForm.data.type === 'expense' ||
+                                        editForm.data.type === 'transfer') && (
+                                        <div>
+                                            <Label>
+                                                {editForm.data.type ===
+                                                'transfer'
+                                                    ? 'Sumber (Asal)'
+                                                    : 'Sumber Dana'}
+                                            </Label>
+                                            <WalletSelect
+                                                value={
+                                                    editForm.data.wallet_from_id
+                                                }
+                                                onChange={(val) =>
+                                                    editForm.setData(
+                                                        'wallet_from_id',
+                                                        val,
+                                                    )
+                                                }
+                                                wallets={wallets}
+                                                placeholder="-- Pilih Sumber --"
+                                            />
+                                        </div>
+                                    )}
+
+                                    {(editForm.data.type === 'income' ||
+                                        editForm.data.type === 'transfer') && (
+                                        <div>
+                                            <Label>
+                                                {editForm.data.type ===
+                                                'transfer'
+                                                    ? 'Tujuan Transfer'
+                                                    : 'Sumber Dana (Penerimaan)'}
+                                            </Label>
+                                            <WalletSelect
+                                                value={
+                                                    editForm.data.wallet_to_id
+                                                }
+                                                onChange={(val) =>
+                                                    editForm.setData(
+                                                        'wallet_to_id',
+                                                        val,
+                                                    )
+                                                }
+                                                wallets={wallets}
+                                                placeholder="-- Pilih Tujuan --"
+                                            />
+                                        </div>
+                                    )}
+                                </div>
 
                                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                     <div>
